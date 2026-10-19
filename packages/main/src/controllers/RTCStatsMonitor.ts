@@ -476,8 +476,9 @@ export class RTCStatsMonitor extends Destroyable {
     }
 
     // --- No inbound video packets ---
+    // Only after video has been received: audio-only calls never get video packets
     const videoSilenceMs = now - this.lastVideoPacketChangeTime;
-    if (videoSilenceMs > this.noVideoPacketThresholdMs) {
+    if (this.lastVideoPacketsReceived > 0 && videoSilenceMs > this.noVideoPacketThresholdMs) {
       issues.push({
         type: 'no_inbound_video',
         severity: 'warning',

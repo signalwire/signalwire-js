@@ -370,6 +370,78 @@ describe('RTCStatsMonitor', () => {
       expect(videoIssues.length).toBeGreaterThan(0);
       expect(videoIssues[0].severity).toBe('warning');
     });
+
+    it('should not flag video issues on an audio-only call', async () => {
+      let callCount = 0;
+      pc = createMockPeerConnection(() => {
+        callCount++;
+        // No video inbound-rtp entry at all
+        return Promise.resolve(
+          createStatsReport({
+            'inbound-audio': {
+              type: 'inbound-rtp',
+              kind: 'audio',
+              packetsReceived: callCount * 50,
+              packetsLost: 0,
+              jitter: 0.005
+            }
+          })
+        );
+      });
+
+      monitor = new RTCStatsMonitor(pc, {
+        pollingIntervalMs: 500,
+        noVideoPacketThresholdMs: 3000,
+        baselineSamples: 2
+      });
+
+      const allIssues: NetworkIssue[][] = [];
+      monitor.networkIssues$.subscribe((issues) => {
+        allIssues.push(issues);
+      });
+
+      monitor.start();
+
+      // Poll 8 times at 500ms = 4000ms total — exceeds 3000ms video threshold
+      for (let i = 0; i < 8; i++) {
+        vi.advanceTimersByTime(500);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+
+      const videoIssues = allIssues.flat().filter((i) => i.type === 'no_inbound_video');
+      expect(videoIssues).toHaveLength(0);
+      expect(monitor.isNetworkHealthy).toBe(true);
+    });
+
+    it('should not flag video issues when video packets stay at 0', async () => {
+      let callCount = 0;
+      pc = createMockPeerConnection(() => {
+        callCount++;
+        // Video receiver exists but the peer never sends video
+        return Promise.resolve(healthyReport(callCount * 50, 0, 0.05, 0.005));
+      });
+
+      monitor = new RTCStatsMonitor(pc, {
+        pollingIntervalMs: 500,
+        noVideoPacketThresholdMs: 3000,
+        baselineSamples: 2
+      });
+
+      const allIssues: NetworkIssue[][] = [];
+      monitor.networkIssues$.subscribe((issues) => {
+        allIssues.push(issues);
+      });
+
+      monitor.start();
+
+      for (let i = 0; i < 8; i++) {
+        vi.advanceTimersByTime(500);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+
+      const videoIssues = allIssues.flat().filter((i) => i.type === 'no_inbound_video');
+      expect(videoIssues).toHaveLength(0);
+    });
   });
 
   // -------------------------------------------------------------------------
